@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tres niveles de decisión — Automatización y Control</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --paper:#f5f0e8;--paper2:#ede8da;--ink:#1c2b3a;--ink2:#3d4f5e;--ink3:#6b7f8e;
+  --blue:#1a4a7a;--blue2:#2d6aad;--blue3:#e8f0f8;--red:#8b1a1a;--green:#1a5c2e;
+  --amber:#7a4a0a;--border:#b8a88a;--grid:rgba(26,74,122,0.08);
+  --serif:'Libre Baskerville',Georgia,serif;--mono:'Courier Prime','Courier New',monospace;
+}
+body{background:var(--paper);color:var(--ink);font-family:var(--serif);min-height:100vh}
+.bg-grid{position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:32px 32px}
+#root{position:relative;z-index:1}
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div id="root"></div>
+<script type="text/babel">
+const { useState } = React;
+
+const PAIRS = [
+  {id:"P01",
+   a:{tag:"PLANTA 01 · Embotelladora",name:"Sensor de nivel en botella",decision:"Un transductor de campo convierte el nivel físico en señal eléctrica procesable"},
+   b:{tag:"PLANTA 07 · HVAC industrial",name:"Sensor de CO₂ en nave",decision:"Un transductor de campo convierte la concentración de gas en señal eléctrica procesable"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen qué componente mide la variable física del proceso",correct:true},
+     {text:"Ambas definen cómo corregir el error del proceso",correct:false},
+     {text:"Ambas definen qué lógica de control usar",correct:false},
+   ],
+   fb_ok:"Correcto. En ambos casos la decisión fue sobre el componente que interactúa físicamente con el proceso: el elemento de campo. Eso es una decisión de arquitectura.",
+   fb_err:"No exactamente. Fíjate en qué resuelve cada decisión: en ambas plantas se eligió un elemento que mide una variable física y la convierte en señal. Eso no define la corrección ni la lógica de control."},
+  {id:"P02",
+   a:{tag:"PLANTA 02 · Horno industrial",name:"PLC actúa sobre válvula de gas",decision:"El controlador detecta el error de temperatura y actúa sobre el actuador para corregirlo"},
+   b:{tag:"PLANTA 05 · Reactor batch",name:"PLC actúa sobre sistema de enfriamiento",decision:"El controlador detecta la desviación de temperatura y actúa sobre el sistema de refrigeración"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen qué lógica matemática calcula la corrección",correct:false},
+     {text:"Ambas definen cómo la señal corregida vuelve al proceso — el cierre del lazo",correct:true},
+     {text:"Ambas definen en qué nivel de la pirámide opera el controlador",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue sobre cómo la acción correctiva llega al proceso. Eso es el lazo de control: la ruta de retroalimentación que cierra el ciclo.",
+   fb_err:"No exactamente. La decisión en ambos casos es cómo el controlador actúa sobre el proceso después de detectar el error. Eso no es la lógica matemática ni el nivel de la pirámide — es la estructura del lazo."},
+  {id:"P03",
+   a:{tag:"PLANTA 03 · Banda clasificadora",name:"Lógica SI defecto → expulsar",decision:"Condición booleana sobre variable discreta: estado 0 o 1, sin variable continua que regular"},
+   b:{tag:"PLANTA 06 · Cinta de pesaje",name:"Lógica SI peso fuera de rango → desviar",decision:"Umbral sobre variable continua con acción discreta: la decisión es binaria aunque el peso sea analógico"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen qué componente ejecuta la acción en el campo",correct:false},
+     {text:"Ambas definen qué lógica de corrección aplica al tipo de proceso",correct:true},
+     {text:"Ambas definen la estructura del lazo de retroalimentación",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue sobre qué tipo de lógica de control es adecuada dada la naturaleza del proceso. Esa es la decisión de tipo de control.",
+   fb_err:"No exactamente. Ambas decisiones responden qué lógica de corrección (discreta, booleana) es la adecuada para el proceso — no quién actúa ni cómo se conecta."},
+  {id:"P04",
+   a:{tag:"PLANTA 04 · Red de gas",name:"SCADA en nivel 3 de la pirámide",decision:"El sistema de supervisión visualiza y configura parámetros — no controla en tiempo real"},
+   b:{tag:"PLANTA 10 · Cadena de frío",name:"Data logger validado en nivel 3/4",decision:"El sistema de registro garantiza trazabilidad regulatoria — no ejecuta el control"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen cómo se cierra el lazo de retroalimentación del proceso",correct:false},
+     {text:"Ambas definen en qué nivel de la jerarquía opera cada componente del sistema",correct:true},
+     {text:"Ambas definen qué lógica de control usa el PLC",correct:false},
+   ],
+   fb_ok:"Correcto. En ambos casos la decisión fue sobre dónde se ubica un componente en la jerarquía funcional del sistema — su nivel en la pirámide. Esa es la decisión de arquitectura.",
+   fb_err:"No exactamente. La pregunta que resuelven ambas decisiones es: ¿qué función cumple este componente y en qué nivel opera? Eso es arquitectura, no lazo ni lógica de control."},
+  {id:"P05",
+   a:{tag:"PLANTA 04 · Red de gas",name:"Feedforward por caudal de salida",decision:"El controlador usa la perturbación medida (caudal) para anticipar la corrección antes de que el error aparezca"},
+   b:{tag:"PLANTA 10 · Cadena de frío",name:"Feedforward por apertura de puerta",decision:"El sensor de puerta permite actuar antes de que la perturbación afecte la temperatura del cuarto"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen qué componente mide la perturbación en el campo",correct:false},
+     {text:"Ambas definen una estructura de lazo que anticipa la corrección antes del error",correct:true},
+     {text:"Ambas definen el tipo de lógica PID que calcula la corrección",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue sobre cómo fluye la información correctiva — con una rama anticipativa además del lazo principal. Eso es la estructura del lazo de control.",
+   fb_err:"No exactamente. Ambas decisiones resuelven la misma pregunta estructural: ¿cómo organizo el flujo de información para corregir antes de que el error ocurra? Eso es la estructura del lazo, no el sensor ni la lógica matemática."},
+  {id:"P06",
+   a:{tag:"PLANTA 02 · Horno industrial",name:"PID con perfil ramp-soak",decision:"El setpoint cambia en el tiempo según una rampa; el PID minimiza el error en cada instante de la curva"},
+   b:{tag:"PLANTA 07 · HVAC",name:"PID sobre velocidad del VFD",decision:"El controlador ajusta continuamente la velocidad del compresor en función del error de temperatura"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen la estructura del lazo — cómo se conectan los componentes",correct:false},
+     {text:"Ambas definen el tipo de lógica de corrección adecuada para una variable continua",correct:true},
+     {text:"Ambas definen en qué nivel de la pirámide opera el controlador",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue sobre qué algoritmo de corrección usar dada la naturaleza continua de la variable. Esa es la decisión de tipo de control.",
+   fb_err:"No exactamente. La pregunta que resuelven ambas decisiones es: dado que la variable es continua, ¿qué lógica de corrección es más adecuada? Eso es el tipo de control, no el lazo ni la arquitectura."},
+  {id:"P07",
+   a:{tag:"PLANTA 03 · Banda clasificadora",name:"Lazo abierto en la expulsión",decision:"El PLC activa el pistón por tiempo fijo sin verificar si la pieza fue realmente expulsada"},
+   b:{tag:"PLANTA 06 · Cinta de pesaje",name:"Lazo abierto en la desviación",decision:"El sistema actúa sobre el desviador sin confirmar que el paquete salió del flujo principal"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen qué tipo de lógica booleana ejecuta el PLC",correct:false},
+     {text:"Ambas definen una estructura de lazo sin retroalimentación del resultado",correct:true},
+     {text:"Ambas definen qué componente de campo realiza la acción",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue sobre la estructura del lazo: actuar sin verificar el resultado es lazo abierto. Esa es una decisión de diseño del lazo de control.",
+   fb_err:"No exactamente. Ambas decisiones responden: ¿el sistema verifica el efecto de su acción? En ambos casos no lo hace — eso define el lazo abierto como estructura del lazo."},
+  {id:"P08",
+   a:{tag:"PLANTA 05 · Reactor batch",name:"Control secuencial multietapa",decision:"Una máquina de estados gestiona las 5 fases del batch: cada etapa activa su propia lógica"},
+   b:{tag:"PLANTA 09 · Mezcladora",name:"Control secuencial (SFC)",decision:"El PLC ejecuta la adición de 4 ingredientes en orden fijo con condiciones de transición entre etapas"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen el tipo de lógica de control adecuada para un proceso multietapa",correct:true},
+     {text:"Ambas definen la estructura del lazo de retroalimentación del proceso",correct:false},
+     {text:"Ambas definen en qué nivel de la pirámide opera el PLC",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue sobre qué lógica de control organiza la secuencia de etapas. Esa es la decisión de tipo de control: en este caso, control secuencial.",
+   fb_err:"No exactamente. Ambas decisiones responden: dado que el proceso tiene múltiples fases con transiciones, ¿qué lógica lo organiza? Eso es el tipo de control, no el lazo ni la jerarquía."},
+  {id:"P09",
+   a:{tag:"PLANTA 08 · Solar + batería",name:"Inversor bidireccional en nivel 2",decision:"El inversor tiene lógica de control embebida — toma decisiones en tiempo real sobre carga/descarga"},
+   b:{tag:"PLANTA 11 · Extrusora",name:"VFD con lazo de velocidad interno",decision:"El variador cierra su propio lazo de velocidad usando el encoder — el PLC solo da el setpoint"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen que el actuador tiene inteligencia de control embebida — opera en nivel 2",correct:true},
+     {text:"Ambas definen el tipo de lógica PID que usa el actuador",correct:false},
+     {text:"Ambas definen la estructura del lazo de retroalimentación externo",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas la decisión fue reconocer que un elemento aparentemente de campo tiene inteligencia de control embebida — opera en nivel 2. Esa es la decisión de arquitectura.",
+   fb_err:"No exactamente. La decisión en ambos casos fue sobre el nivel funcional de un componente: inversor y VFD no son solo actuadores pasivos — tienen lógica de control propia. Eso es arquitectura."},
+  {id:"P10",
+   a:{tag:"PLANTA 08 · Solar + batería",name:"Control predictivo MPC",decision:"El algoritmo optimiza la trayectoria de carga/descarga con horizonte temporal, incorporando restricciones"},
+   b:{tag:"PLANTA 12 · PTAR",name:"PID con ganancia programada",decision:"El controlador usa parámetros distintos según la zona de pH porque la dinámica del proceso es no lineal"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen cómo fluye la información de corrección en el lazo",correct:false},
+     {text:"Ambas definen qué lógica de control es adecuada para una dinámica no estándar o compleja",correct:true},
+     {text:"Ambas definen en qué nivel de la pirámide opera el controlador",correct:false},
+   ],
+   fb_ok:"Correcto. En ambas plantas el proceso tiene una dinámica que hace insuficiente el PID estándar. La decisión fue sobre qué tipo de lógica de control maneja esa complejidad. Esa es la decisión de tipo de control.",
+   fb_err:"No exactamente. La pregunta que resuelven ambas decisiones es: dado que la dinámica del proceso es inusual, ¿qué lógica de control puede manejarlo? Eso es el tipo de control."},
+  {id:"P11",
+   a:{tag:"PLANTA 04 · Red de gas",name:"Lazo cerrado simple de presión",decision:"El controlador usa solo la presión medida como retroalimentación para calcular la corrección"},
+   b:{tag:"PLANTA 12 · PTAR",name:"Lazo cerrado simple de pH",decision:"El controlador usa solo el pH medido como retroalimentación para calcular la dosis correctiva"},
+   question:"¿Qué tienen en común estas dos decisiones?",
+   options:[
+     {text:"Ambas definen qué tipo de lógica PID usar en cada proceso",correct:false},
+     {text:"Ambas definen una estructura de lazo con retroalimentación de una sola variable",correct:true},
+     {text:"Ambas definen en qué nivel de la pirámide operan los sensores de campo",correct:false},
+   ],
+   fb_ok:"Correcto. Ambas definen la estructura más elemental del lazo cerrado: una sola variable retroalimentada al controlador. La distinción de estructura de lazo es independiente de qué lógica de corrección se use dentro de él.",
+   fb_err:"No exactamente. Ambas decisiones responden: ¿qué variable retroalimenta al controlador y cuántas son? Cuando hay una sola variable de retroalimentación, es un lazo cerrado simple. Eso es la estructura del lazo."},
+  {id:"P12",
+   a:{tag:"PLANTA 05 · Reactor batch",name:"Receta en nivel 3/4 — MES/SCADA",decision:"La gestión de recetas y trazabilidad opera en supervisión o gestión; el PLC ejecuta pero no define la receta"},
+   b:{tag:"PLANTA 09 · Mezcladora",name:"Lazo cerrado de peso por dosificación",decision:"La celda de carga retroalimenta el peso acumulado al PLC — eso es lazo cerrado aunque no haya control de consistencia final"},
+   question:"Estas dos decisiones son de DISTINTOS tipos. ¿Cuáles son?",
+   options:[
+     {text:"Primera: arquitectura (jerarquía) · Segunda: lazo de control (retroalimentación)",correct:true},
+     {text:"Primera: tipo de control · Segunda: arquitectura",correct:false},
+     {text:"Ambas son decisiones de arquitectura sobre distintos componentes",correct:false},
+   ],
+   fb_ok:"Excelente. Este par contrasta los tres niveles: la primera es arquitectura (dónde opera la receta en la jerarquía) y la segunda es lazo (hay retroalimentación de peso que cierra el ciclo). Reconocer la diferencia entre niveles es el núcleo de la abstracción.",
+   fb_err:"No exactamente. Este par tiene intención: las dos decisiones son de naturaleza diferente. La primera pregunta dónde opera un componente en la jerarquía (arquitectura). La segunda pregunta cómo fluye la información de corrección (lazo de control)."},
+];
+
+const CHIPS_DATA = [
+  {id:"C01",text:"Termopar en la pared del horno",group:0},
+  {id:"C02",text:"PLC ejecuta la lógica de control de temperatura",group:1},
+  {id:"C03",text:"En el proceso de extrusión la ganancia del controlador se ajusta cada vez que la viscosidad del polímero cambia",group:2},
+  {id:"C04",text:"Encoder mide velocidad del tornillo extrusor",group:0},
+  {id:"C05",text:"La velocidad real del tornillo extrusor alimenta al variador para que corrija la frecuencia en cada ciclo de muestreo",group:1},
+  {id:"C06",text:"En la microrred solar el controlador decide cuánto cargar la batería basándose en la predicción del consumo de las próximas 4 horas",group:2},
+  {id:"C07",text:"Bomba dosificadora de NaOH en el efluente",group:0},
+  {id:"C08",text:"El pistón de expulsión se activa durante 200 ms sin verificar si la pieza salió realmente del flujo",group:1},
+  {id:"C09",text:"El reactor ejecuta cinco etapas en orden fijo — calentamiento, reacción, enfriamiento, descarga, limpieza — cada una con su propia condición de paso a la siguiente",group:2},
+  {id:"C10",text:"El ingeniero ajusta la temperatura objetivo desde la sala de control sin intervenir físicamente en la línea",group:0},
+  {id:"C11",text:"La presión medida antes de la válvula permite ajustar la apertura antes de que el error llegue al sensor principal",group:1},
+  {id:"C12",text:"En la planta de tratamiento el controlador usa un conjunto de parámetros distintos según si el efluente está en zona ácida o alcalina",group:2},
+  {id:"C13",text:"Celda de carga detecta peso de ingrediente en tolva",group:0},
+  {id:"C14",text:"La presión medida en la red de gas regresa al controlador después de que la válvula actuó, para que calcule la siguiente corrección",group:1},
+  {id:"C15",text:"La válvula de llenado se abre completamente cuando el nivel está por debajo del límite y se cierra cuando lo supera",group:2},
+];
+
+const GROUP_NAMES = ["ARQUITECTURA","LAZO DE CONTROL","TIPO DE CONTROL"];
+const GROUP_OFFICIAL = [
+  "Decisiones sobre qué componentes van en qué nivel funcional del sistema (pirámide de automatización).",
+  "Decisiones sobre cómo se conectan los componentes para formar el ciclo de integración funcional (retroalimentación).",
+  "Decisiones sobre qué lógica de corrección es más adecuada para la naturaleza y dinámica del proceso.",
+];
+const STEPS = ["Reconocimiento","Agrupación","Nominación","Contraste"];
+
+function shuffle(arr){
+  const a=[...arr];
+  for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+  return a;
+}
+
+function App(){
+  const [step,setStep]=useState(0);
+  const [pairIdx,setPairIdx]=useState(0);
+  const [pairAnswers,setPairAnswers]=useState({});
+  const [pool,setPool]=useState(()=>shuffle(CHIPS_DATA.map(c=>c.id)));
+  const [cols,setCols]=useState([[],[],[]]);
+  const [dragging,setDragging]=useState(null);
+  const [overCol,setOverCol]=useState(null);
+  const [colNames,setColNames]=useState(["","",""]);
+  const [act2Revealed,setAct2Revealed]=useState(false);
+  const [names,setNames]=useState(["","",""]);
+  const [namesConfirmed,setNamesConfirmed]=useState(false);
+  const [reflection,setReflection]=useState("");
+
+  const pair=PAIRS[pairIdx];
+  const pairAns=pairAnswers[pair?.id];
+  const act2Done=pool.length===0;
+  const act3Done=names.every(n=>n.trim().length>0);
+
+  function getChip(id){return CHIPS_DATA.find(c=>c.id===id);}
+  function isCorrect(id,ci){return getChip(id)?.group===ci;}
+
+  function onDragStart(id){setDragging(id);}
+  function onDragEnd(){setDragging(null);setOverCol(null);}
+  function onDragOverCol(ci){setOverCol(ci);}
+  function onDropToCol(ci){
+    if(!dragging)return;
+    if(pool.includes(dragging)){
+      setPool(p=>p.filter(id=>id!==dragging));
+      setCols(c=>c.map((col,i)=>i===ci?[...col,dragging]:col));
+    } else {
+      const src=cols.findIndex(c=>c.includes(dragging));
+      if(src!==-1&&src!==ci){
+        setCols(c=>c.map((col,i)=>{
+          if(i===src)return col.filter(id=>id!==dragging);
+          if(i===ci)return [...col,dragging];
+          return col;
+        }));
+      }
+    }
+    setDragging(null);setOverCol(null);
+  }
+  function onDropToPool(){
+    if(!dragging)return;
+    const src=cols.findIndex(c=>c.includes(dragging));
+    if(src!==-1){
+      setCols(c=>c.map((col,i)=>i===src?col.filter(id=>id!==dragging):col));
+      setPool(p=>[...p,dragging]);
+    }
+    setDragging(null);setOverCol(null);
+  }
+
+  const css=`
+    .hdr{background:var(--blue);color:#fff;border-bottom:3px solid var(--ink);}
+    .hdr-inner{max-width:900px;margin:0 auto;padding:18px 28px;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;}
+    .hdr-left{display:flex;flex-direction:column;gap:3px;}
+    .hdr-eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:rgba(255,255,255,.55);text-transform:uppercase;}
+    .hdr-title{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.2;}
+    .hdr-sub{font-family:var(--mono);font-size:11px;color:rgba(255,255,255,.6);margin-top:2px;}
+    .hdr-badge{font-family:var(--mono);font-size:10px;letter-spacing:.12em;border:1px solid rgba(255,255,255,.35);padding:4px 12px;border-radius:2px;color:rgba(255,255,255,.7);white-space:nowrap;flex-shrink:0;}
+    .progress-track{background:var(--paper2);border-bottom:1px solid var(--border);padding:0 28px;}
+    .progress-inner{max-width:900px;margin:0 auto;padding:10px 0;display:flex;align-items:center;}
+    .prog-step{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative;}
+    .prog-step::after{content:'';position:absolute;top:13px;left:50%;right:-50%;height:1px;background:var(--border);z-index:0;}
+    .prog-step:last-child::after{display:none;}
+    .prog-dot{width:26px;height:26px;border-radius:50%;border:2px solid var(--border);background:var(--paper);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;font-weight:700;position:relative;z-index:1;}
+    .prog-dot.done{background:var(--blue);border-color:var(--blue);color:#fff;}
+    .prog-dot.active{background:var(--paper);border-color:var(--blue);color:var(--blue);box-shadow:0 0 0 3px rgba(26,74,122,.15);}
+    .prog-dot.idle{color:var(--ink3);}
+    .prog-label{font-family:var(--mono);font-size:10px;color:var(--ink3);letter-spacing:.06em;text-align:center;line-height:1.3;}
+    .prog-label.active{color:var(--blue);font-weight:700;}
+    .main{flex:1;max-width:900px;margin:0 auto;width:100%;padding:36px 28px 60px;}
+    .sec-act{font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--blue2);margin-bottom:6px;}
+    .sec-title{font-size:24px;font-weight:700;color:var(--ink);line-height:1.25;margin-bottom:8px;}
+    .sec-brief{font-size:15px;color:var(--ink2);line-height:1.7;max-width:660px;border-left:2px solid var(--border);padding-left:14px;font-style:italic;}
+    .annotation{font-family:var(--mono);font-size:11px;color:var(--ink3);background:var(--paper2);border:1px solid var(--border);border-radius:1px;padding:6px 12px;display:inline-block;margin-bottom:16px;margin-top:24px;}
+    .pairs-grid{display:flex;flex-direction:column;gap:20px;margin-top:8px;}
+    .pair-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;}
+    .plant-card{background:#fff;border:1px solid var(--border);border-radius:2px;padding:14px 16px;}
+    .plant-tag{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--ink3);margin-bottom:6px;}
+    .plant-name{font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;}
+    .plant-decision{font-family:var(--mono);font-size:12px;color:var(--blue);background:var(--blue3);padding:6px 10px;border-radius:1px;border-left:2px solid var(--blue2);line-height:1.5;}
+    .pattern-input-wrap{margin-top:16px;}
+    .pattern-label{font-family:var(--mono);font-size:11px;color:var(--ink2);margin-bottom:8px;letter-spacing:.08em;}
+    .pattern-opts{display:flex;gap:8px;flex-wrap:wrap;}
+    .pattern-opt{border:1px solid var(--border);background:var(--paper);font-family:var(--mono);font-size:12px;color:var(--ink2);padding:8px 14px;border-radius:1px;cursor:pointer;line-height:1.5;text-align:left;}
+    .pattern-opt:hover:not(:disabled){border-color:var(--blue);color:var(--blue);background:var(--blue3);}
+    .pattern-opt.chosen-ok{border-color:var(--green);color:var(--green);background:#eaf5ec;}
+    .pattern-opt.chosen-err{border-color:var(--red);color:var(--red);background:#f5eaea;}
+    .pattern-opt.reveal-ok{border-color:var(--green);color:var(--green);}
+    .pattern-fb{margin-top:10px;font-family:var(--mono);font-size:12px;padding:8px 12px;border-radius:1px;line-height:1.5;}
+    .pattern-fb.ok{background:#eaf5ec;color:var(--green);border-left:2px solid var(--green);}
+    .pattern-fb.err{background:#f5eaea;color:var(--red);border-left:2px solid var(--red);}
+    .drag-instruction{font-size:14px;color:var(--ink2);line-height:1.7;margin-bottom:20px;font-style:italic;}
+    .drag-board{display:grid;grid-template-columns:220px 1fr;gap:20px;}
+    .drag-pool{background:var(--paper2);border:1px solid var(--border);border-radius:2px;padding:14px 12px;display:flex;flex-direction:column;gap:8px;min-height:420px;}
+    .pool-label{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ink3);margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--border);}
+    .chip{background:#fff;border:1px solid var(--border);border-radius:2px;padding:8px 10px;font-family:var(--mono);font-size:11px;color:var(--ink2);cursor:grab;line-height:1.4;user-select:none;}
+    .chip:hover{border-color:var(--blue2);color:var(--blue);}
+    .chip.dragging{opacity:.45;}
+    .chip.correct-placed{border-color:var(--green);background:#eaf5ec;color:var(--green);cursor:default;}
+    .chip.wrong-placed{border-color:var(--red);background:#f5eaea;color:var(--red);}
+    .columns-wrap{display:flex;flex-direction:column;gap:10px;}
+    .drop-col{background:var(--paper2);border:1.5px dashed var(--border);border-radius:2px;padding:10px 12px;min-height:90px;}
+    .drop-col.drag-over{border-color:var(--blue2);background:var(--blue3);}
+    .col-header{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+    .col-num{width:20px;height:20px;border-radius:50%;background:var(--ink2);color:#fff;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;font-weight:700;flex-shrink:0;}
+    .col-num.confirmed{background:var(--blue);}
+    .col-label-input{font-family:var(--mono);font-size:12px;border:none;border-bottom:1px dashed var(--border);background:transparent;color:var(--ink);outline:none;width:100%;padding:2px 4px;}
+    .col-label-input:focus{border-bottom-color:var(--blue);}
+    .col-label-input::placeholder{color:var(--ink3);font-style:italic;}
+    .col-label-confirmed{font-family:var(--mono);font-size:12px;color:var(--blue);font-weight:700;}
+    .col-chips{display:flex;flex-direction:column;gap:5px;min-height:40px;}
+    .drop-hint{font-family:var(--mono);font-size:10px;color:var(--ink3);font-style:italic;padding:4px;}
+    .naming-grid{display:flex;flex-direction:column;gap:16px;margin-top:20px;}
+    .naming-card{background:#fff;border:1px solid var(--border);border-radius:2px;padding:16px 18px;}
+    .naming-card-top{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px;}
+    .naming-num{width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:13px;font-weight:700;flex-shrink:0;}
+    .naming-chips-preview{display:flex;gap:6px;flex-wrap:wrap;}
+    .naming-chip-small{font-family:var(--mono);font-size:10px;color:var(--ink3);background:var(--paper2);border:1px solid var(--border);padding:2px 8px;border-radius:1px;}
+    .naming-q{font-size:14px;color:var(--ink2);font-style:italic;margin-bottom:8px;}
+    .naming-input{width:100%;font-family:var(--mono);font-size:14px;color:var(--ink);border:1px solid var(--border);background:var(--paper);padding:8px 12px;border-radius:1px;outline:none;}
+    .naming-input:focus{border-color:var(--blue2);}
+    .naming-confirmed{font-family:var(--mono);font-size:14px;color:var(--blue);font-weight:700;background:var(--blue3);padding:8px 12px;border-radius:1px;border:1px solid var(--blue2);}
+    .contrast-wrap{display:flex;flex-direction:column;gap:20px;margin-top:20px;}
+    .principle-box{background:var(--blue);color:#fff;padding:22px 24px;border-radius:2px;font-size:15px;line-height:1.8;font-style:italic;}
+    .principle-box strong{font-style:normal;}
+    .contrast-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}
+    .contrast-card{background:#fff;border:1px solid var(--border);border-radius:2px;padding:14px 16px;}
+    .contrast-card-lbl{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--ink3);margin-bottom:6px;}
+    .contrast-card-student{font-size:13px;color:var(--blue);font-weight:700;font-family:var(--mono);margin-bottom:8px;}
+    .contrast-card-official{font-size:12px;color:var(--ink2);line-height:1.5;padding-top:8px;border-top:1px solid var(--border);}
+    .contrast-card-official span{color:var(--ink);font-weight:700;}
+    .reflect-box{background:var(--paper2);border:1px solid var(--border);border-radius:2px;padding:18px 20px;}
+    .reflect-label{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--ink3);margin-bottom:8px;}
+    .reflect-input{width:100%;min-height:80px;font-family:var(--serif);font-size:14px;color:var(--ink);border:1px solid var(--border);background:var(--paper);padding:10px 14px;border-radius:1px;outline:none;resize:vertical;line-height:1.6;}
+    .reflect-input:focus{border-color:var(--blue2);}
+    .btn-primary{font-family:var(--mono);font-size:12px;letter-spacing:.1em;padding:10px 24px;background:var(--blue);color:#fff;border:none;border-radius:1px;cursor:pointer;text-transform:uppercase;}
+    .btn-primary:hover{background:var(--blue2);}
+    .btn-primary:disabled{background:var(--border);cursor:default;}
+    .btn-secondary{font-family:var(--mono);font-size:12px;letter-spacing:.1em;padding:10px 24px;background:transparent;color:var(--ink2);border:1px solid var(--border);border-radius:1px;cursor:pointer;text-transform:uppercase;}
+    .btn-secondary:hover{border-color:var(--blue);color:var(--blue);}
+    .btn-row{display:flex;gap:10px;align-items:center;margin-top:24px;flex-wrap:wrap;}
+    .btn-note{font-family:var(--mono);font-size:11px;color:var(--ink3);font-style:italic;}
+    .final-wrap{display:flex;flex-direction:column;gap:24px;padding:20px 0;}
+    .final-title{font-size:28px;font-weight:700;color:var(--ink);line-height:1.2;}
+    .final-principle{background:var(--ink);color:var(--paper);padding:24px 28px;border-radius:2px;font-size:15px;line-height:1.8;}
+    .final-levels{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}
+    .final-level{border:1px solid var(--border);border-radius:2px;padding:16px;}
+    .final-level-num{font-family:var(--mono);font-size:10px;letter-spacing:.15em;color:var(--ink3);margin-bottom:4px;}
+    .final-level-name{font-size:15px;font-weight:700;color:var(--blue);margin-bottom:6px;}
+    .final-level-body{font-size:13px;color:var(--ink2);line-height:1.6;}
+    .divider{height:1px;background:var(--border);margin:28px 0;}
+    @media(max-width:640px){
+      .pair-row,.contrast-grid,.final-levels{grid-template-columns:1fr;}
+      .drag-board{grid-template-columns:1fr;}
+      .hdr-badge{display:none;}
+    }
+  `;
+
+  function renderProgress(){
+    return (
+      <div className="progress-track">
+        <div className="progress-inner">
+          {STEPS.map((s,i)=>(
+            <div key={i} className="prog-step">
+              <div className={`prog-dot ${i<step?"done":i===step?"active":"idle"}`}>
+                {i<step?"✓":i+1}
+              </div>
+              <div className={`prog-label ${i===step?"active":""}`}>{s}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  function renderAct1(){
+    const answered=pairAnswers[pair.id];
+    const answeredCount=Object.keys(pairAnswers).length;
+    return (
+      <div className="main">
+        <div style={{marginBottom:24}}>
+          <div className="sec-act">// ACTO 1 · RECONOCIMIENTO DE PATRONES</div>
+          <div className="sec-title">¿Qué tipo de decisión es esta?</div>
+          <div className="sec-brief">Cada par muestra dos plantas distintas que tomaron una decisión análoga. Identifica qué dimensión del sistema resuelve esa decisión — sin nombres todavía.</div>
+        </div>
+        <div className="annotation">PAR {pairIdx+1} DE {PAIRS.length} · {answeredCount} RESUELTOS</div>
+        <div className="pairs-grid">
+          <div className="pair-row">
+            <div className="plant-card">
+              <div className="plant-tag">{pair.a.tag}</div>
+              <div className="plant-name">{pair.a.name}</div>
+              <div className="plant-decision">{pair.a.decision}</div>
+            </div>
+            <div className="plant-card">
+              <div className="plant-tag">{pair.b.tag}</div>
+              <div className="plant-name">{pair.b.name}</div>
+              <div className="plant-decision">{pair.b.decision}</div>
+            </div>
+          </div>
+          <div className="pattern-input-wrap">
+            <div className="pattern-label">// {pair.question}</div>
+            <div className="pattern-opts">
+              {pair.options.map((opt,i)=>{
+                let cls="pattern-opt";
+                if(answered){
+                  if(opt===answered) cls+=answered.correct?" chosen-ok":" chosen-err";
+                  else if(opt.correct&&!answered.correct) cls+=" reveal-ok";
+                }
+                return(
+                  <button key={i} className={cls} disabled={!!answered}
+                    onClick={()=>setPairAnswers(prev=>({...prev,[pair.id]:opt}))}>
+                    {opt.text}
+                  </button>
+                );
+              })}
+            </div>
+            {answered&&(
+              <div className={`pattern-fb ${answered.correct?"ok":"err"}`}>
+                {answered.correct?"✓ ":"✗ "}{answered.correct?pair.fb_ok:pair.fb_err}
+              </div>
+            )}
+          </div>
+        </div>
+        {answered&&(
+          <div className="btn-row">
+            {pairIdx<PAIRS.length-1
+              ?<button className="btn-primary" onClick={()=>setPairIdx(pairIdx+1)}>SIGUIENTE PAR →</button>
+              :<button className="btn-primary" onClick={()=>setStep(1)}>PASAR AL ACTO 2 →</button>
+            }
+            {pairIdx<PAIRS.length-1&&<span className="btn-note">{PAIRS.length-pairIdx-1} pares restantes</span>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderAct2(){
+    return (
+      <div className="main">
+        <div style={{marginBottom:24}}>
+          <div className="sec-act">// ACTO 2 · AGRUPACIÓN POR LÓGICA INTERNA</div>
+          <div className="sec-title">Agrupa las fichas según lo que resuelven</div>
+          <div className="sec-brief">Cada ficha describe una decisión de diseño tomada en alguna de las 12 plantas. Arrástralas a tres grupos según la lógica que comparten. No hay nombres todavía — organiza por lo que reconoces.</div>
+        </div>
+        <div className="drag-board">
+          <div className="drag-pool"
+            onDragOver={e=>e.preventDefault()}
+            onDrop={onDropToPool}>
+            <div className="pool-label">// FICHAS SIN CLASIFICAR ({pool.length})</div>
+            {pool.map(id=>{
+              const chip=getChip(id);
+              return(
+                <div key={id} className={`chip ${dragging===id?"dragging":""}`}
+                  draggable onDragStart={()=>onDragStart(id)} onDragEnd={onDragEnd}>
+                  {chip.text}
+                </div>
+              );
+            })}
+            {pool.length===0&&<div className="drop-hint">Todas las fichas están clasificadas</div>}
+          </div>
+          <div className="columns-wrap">
+            {[0,1,2].map(ci=>(
+              <div key={ci}
+                className={`drop-col ${overCol===ci?"drag-over":""}`}
+                onDragOver={e=>{e.preventDefault();onDragOverCol(ci);}}
+                onDrop={()=>onDropToCol(ci)}>
+                <div className="col-header">
+                  <div className={`col-num ${colNames[ci]?"confirmed":""}`}>{ci+1}</div>
+                  {!act2Revealed
+                    ?<input className="col-label-input" placeholder="¿Cómo llamarías a este grupo?"
+                        value={colNames[ci]}
+                        onChange={e=>setColNames(n=>n.map((v,i)=>i===ci?e.target.value:v))}/>
+                    :<div className="col-label-confirmed">{GROUP_NAMES[ci]}</div>
+                  }
+                </div>
+                <div className="col-chips">
+                  {cols[ci].map(id=>{
+                    const chip=getChip(id);
+                    const correct=act2Revealed?isCorrect(id,ci):null;
+                    return(
+                      <div key={id}
+                        className={`chip ${act2Revealed?(correct?"correct-placed":"wrong-placed"):""}`}
+                        draggable={!act2Revealed}
+                        onDragStart={()=>!act2Revealed&&onDragStart(id)}
+                        onDragEnd={onDragEnd}>
+                        {chip.text}
+                      </div>
+                    );
+                  })}
+                  {cols[ci].length===0&&<div className="drop-hint">Arrastra fichas aquí</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="btn-row">
+          {!act2Revealed
+            ?<button className="btn-primary" disabled={!act2Done} onClick={()=>setAct2Revealed(true)}>
+                REVELAR AGRUPACIÓN CORRECTA →
+              </button>
+            :<button className="btn-primary" onClick={()=>setStep(2)}>PASAR AL ACTO 3 →</button>
+          }
+          {!act2Done&&<span className="btn-note">{pool.length} fichas sin clasificar</span>}
+        </div>
+      </div>
+    );
+  }
+
+  function renderAct3(){
+    return (
+      <div className="main">
+        <div style={{marginBottom:24}}>
+          <div className="sec-act">// ACTO 3 · NOMINACIÓN PROPIA</div>
+          <div className="sec-title">Dale nombre a lo que descubriste</div>
+          <div className="sec-brief">Ya clasificaste 15 decisiones en tres grupos según su lógica interna. Ahora nombra cada grupo con tus propias palabras — no busques el término correcto, escribe lo que el grupo te dice.</div>
+        </div>
+        <div className="naming-grid">
+          {[0,1,2].map(ci=>(
+            <div key={ci} className="naming-card">
+              <div className="naming-card-top">
+                <div className="naming-num">{ci+1}</div>
+                <div className="naming-chips-preview">
+                  {cols[ci].map(id=>(
+                    <span key={id} className="naming-chip-small">{getChip(id)?.text?.slice(0,30)}…</span>
+                  ))}
+                </div>
+              </div>
+              <div className="naming-q">¿Qué pregunta de diseño resuelven todas estas decisiones?</div>
+              {!namesConfirmed
+                ?<input className="naming-input" placeholder="Escribe tu nombre para este grupo…"
+                    value={names[ci]}
+                    onChange={e=>setNames(n=>n.map((v,i)=>i===ci?e.target.value:v))}/>
+                :<div className="naming-confirmed">"{names[ci]}"</div>
+              }
+            </div>
+          ))}
+        </div>
+        <div className="btn-row">
+          {!namesConfirmed
+            ?<button className="btn-primary" disabled={!act3Done} onClick={()=>setNamesConfirmed(true)}>
+                CONFIRMAR MIS NOMBRES →
+              </button>
+            :<button className="btn-primary" onClick={()=>setStep(3)}>PASAR AL ACTO 4 →</button>
+          }
+          {!act3Done&&<span className="btn-note">Nombra los tres grupos para continuar</span>}
+        </div>
+      </div>
+    );
+  }
+
+  function renderAct4(){
+    return (
+      <div className="main">
+        <div style={{marginBottom:24}}>
+          <div className="sec-act">// ACTO 4 · CONTRASTE CON EL PRINCIPIO FORMAL</div>
+          <div className="sec-title">Lo que descubriste, en términos técnicos</div>
+          <div className="sec-brief">El siguiente enunciado es el principio que has estado usando implícitamente. Compara cómo lo formulaste tú con cómo lo formula la disciplina.</div>
+        </div>
+        <div className="contrast-wrap">
+          <div className="principle-box">
+            "Organizar una solución de automatización requiere tomar decisiones en tres niveles simultáneos: la <strong>arquitectura del sistema</strong> (qué componentes van en qué nivel de la pirámide), el <strong>lazo de control</strong> (cómo se conectan para formar el ciclo de integración funcional) y el <strong>tipo de control</strong> (qué lógica de corrección es más adecuada para los requerimientos del proceso)."
+          </div>
+          <div className="contrast-grid">
+            {[0,1,2].map(ci=>(
+              <div key={ci} className="contrast-card">
+                <div className="contrast-card-lbl">NIVEL {ci+1} — TU FORMULACIÓN</div>
+                <div className="contrast-card-student">"{names[ci]}"</div>
+                <div className="contrast-card-official">
+                  <span>{GROUP_NAMES[ci]}: </span>{GROUP_OFFICIAL[ci]}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="divider"/>
+          <div className="reflect-box">
+            <div className="reflect-label">// REFLEXIÓN FINAL · ¿En qué se parece tu formulación a la formal? ¿Qué aspecto no habías capturado?</div>
+            <textarea className="reflect-input"
+              placeholder="Escribe tu reflexión aquí…"
+              value={reflection}
+              onChange={e=>setReflection(e.target.value)}
+              rows={4}/>
+          </div>
+          <div className="btn-row">
+            <button className="btn-primary"
+              disabled={reflection.trim().length<20}
+              onClick={()=>setStep(4)}>
+              CERRAR EL CICLO →
+            </button>
+            {reflection.trim().length<20&&<span className="btn-note">Escribe al menos una reflexión para continuar</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function renderFinal(){
+    return (
+      <div className="main">
+        <div className="final-wrap">
+          <div className="sec-act">// SÍNTESIS ALCANZADA</div>
+          <div className="final-title">Has construido el principio<br/>desde la experiencia.</div>
+          <div className="final-principle">
+            "Organizar una solución de automatización requiere tomar decisiones en tres niveles simultáneos: la <strong>arquitectura del sistema</strong>, el <strong>lazo de control</strong> y el <strong>tipo de control</strong>. Cada nivel responde una pregunta diferente, opera con lógicas diferentes y se evidencia en componentes y estructuras diferentes — pero los tres deben ser coherentes entre sí para que el sistema funcione."
+          </div>
+          <div className="final-levels">
+            {[0,1,2].map(ci=>(
+              <div key={ci} className="final-level">
+                <div className="final-level-num">NIVEL {ci+1}</div>
+                <div className="final-level-name">{GROUP_NAMES[ci]}</div>
+                <div className="final-level-body">{GROUP_OFFICIAL[ci]}</div>
+              </div>
+            ))}
+          </div>
+          <div className="reflect-box" style={{marginTop:8}}>
+            <div className="reflect-label">// TU REFLEXIÓN FINAL</div>
+            <div style={{fontFamily:"var(--serif)",fontSize:14,color:"var(--ink2)",lineHeight:1.7,fontStyle:"italic",padding:"10px 14px",borderLeft:"2px solid var(--border)"}}>
+              "{reflection}"
+            </div>
+          </div>
+          <div className="btn-row">
+            <button className="btn-secondary" onClick={()=>{
+              setStep(0);setPairIdx(0);setPairAnswers({});
+              setPool(shuffle(CHIPS_DATA.map(c=>c.id)));setCols([[],[],[]]);
+              setColNames(["","",""]);setAct2Revealed(false);
+              setNames(["","",""]);setNamesConfirmed(false);setReflection("");
+            }}>↺ REINICIAR</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <style>{css}</style>
+      <div className="hdr">
+        <div className="hdr-inner">
+          <div className="hdr-left">
+            <div className="hdr-eyebrow">// INGENIERÍA DE PRODUCCIÓN · AUTOMATIZACIÓN Y CONTROL</div>
+            <div className="hdr-title">Tres niveles de decisión simultánea</div>
+            <div className="hdr-sub">Abstracción inductiva del principio integrador</div>
+          </div>
+          <div className="hdr-badge">LOGRO DE EXPLICITACIÓN CONCEPTUAL</div>
+        </div>
+      </div>
+      {step<4&&renderProgress()}
+      {step===0&&renderAct1()}
+      {step===1&&renderAct2()}
+      {step===2&&renderAct3()}
+      {step===3&&renderAct4()}
+      {step===4&&renderFinal()}
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
